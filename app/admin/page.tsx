@@ -63,7 +63,7 @@ export default function AdminPanel() {
   const [filtroProdNome, setFiltroProdNome] = useState('')
   const [filtroProdCat, setFiltroProdCat] = useState('')
   const [idProdutoEdicao, setIdProdutoEdicao] = useState<number | null>(null)
-  const [nome, setNome] = useState(''); const [preco, setPreco] = useState(''); const [estoque, setEstoque] = useState('0'); const [categoria, setCategoria] = useState(''); const [descricao, setDescricao] = useState(''); const [carregandoProduto, setCarregandoProduto] = useState(false); const [gerandoIA, setGerandoIA] = useState(false)
+  const [nome, setNome] = useState(''); const [preco, setPreco] = useState(''); const [estoque, setEstoque] = useState('0'); const [categoria, setCategoria] = useState(''); const [fornecedor, setFornecedor] = useState(''); const [descricao, setDescricao] = useState(''); const [carregandoProduto, setCarregandoProduto] = useState(false); const [gerandoIA, setGerandoIA] = useState(false)
   const [isDestaque, setIsDestaque] = useState(false); const [isNovo, setIsNovo] = useState(false); const [isPromocao, setIsPromocao] = useState(false)
 
   // Banners & Categorias
@@ -160,14 +160,14 @@ export default function AdminPanel() {
   }
 
   const limparFormProd = () => { 
-    setIdProdutoEdicao(null); setNome(''); setPreco(''); setEstoque('0'); setDescricao(''); 
+    setIdProdutoEdicao(null); setNome(''); setPreco(''); setEstoque('0'); setFornecedor(''); setDescricao(''); 
     setImg1(null); setImg2(null); setImg3(null); setImg4(null); setImg5(null);
     setUrl1Atual(''); setUrl2Atual(''); setUrl3Atual(''); setUrl4Atual(''); setUrl5Atual('');
     setIsDestaque(false); setIsNovo(false); setIsPromocao(false) 
   }
 
   const iniciarEdicaoProduto = (p: any) => { 
-    setIdProdutoEdicao(p.id); setNome(p.nome); setPreco(p.preco.toString()); setEstoque((p.estoque || 0).toString())
+    setIdProdutoEdicao(p.id); setNome(p.nome); setPreco(p.preco.toString()); setEstoque((p.estoque || 0).toString()); setFornecedor(p.fornecedor || '')
     const catValida = categoriasCadastradas.find(c => c.nome === p.categoria)
     setCategoria(catValida ? p.categoria : (categoriasCadastradas.length > 0 ? categoriasCadastradas[0].nome : ''))
     setDescricao(p.descricao || ''); 
@@ -198,16 +198,30 @@ export default function AdminPanel() {
     const u5 = await subirFoto(img5, url5Atual)
 
     const payload: any = { 
-      nome, preco: precoNumerico, estoque: estoqueNumerico, categoria, descricao, 
+      nome, preco: precoNumerico, estoque: estoqueNumerico, categoria, fornecedor: fornecedor.trim() || null, descricao, 
       is_destaque: isDestaque, is_novo: isNovo, is_promocao: isPromocao,
       imagem_url: u1, imagem_url_2: u2, imagem_url_3: u3, imagem_url_4: u4, imagem_url_5: u5
     }
 
     if (idProdutoEdicao) {
-      await supabase.from('produtos').update(payload).eq('id', idProdutoEdicao)
+      const { error } = await supabase.from('produtos').update(payload).eq('id', idProdutoEdicao)
+      if (error) {
+        setMensagem(/fornecedor/i.test(error.message)
+          ? '❌ A coluna "fornecedor" ainda não existe na tabela produtos. Execute o SQL de migração no Supabase.'
+          : `❌ Erro ao atualizar produto: ${error.message}`)
+        setCarregandoProduto(false)
+        return
+      }
       setMensagem('Produto atualizado com sucesso!')
     } else {
-      await supabase.from('produtos').insert([payload])
+      const { error } = await supabase.from('produtos').insert([payload])
+      if (error) {
+        setMensagem(/fornecedor/i.test(error.message)
+          ? '❌ A coluna "fornecedor" ainda não existe na tabela produtos. Execute o SQL de migração no Supabase.'
+          : `❌ Erro ao cadastrar produto: ${error.message}`)
+        setCarregandoProduto(false)
+        return
+      }
       setMensagem('Produto cadastrado com sucesso!')
     }
     limparFormProd(); setMostrarFormProd(false); await carregarDados(); setCarregandoProduto(false)
@@ -220,10 +234,27 @@ export default function AdminPanel() {
   })
   
   const exportarProdutosCSV = () => {
-    const headers = ['ID', 'Nome', 'Categoria', 'Estoque', 'Preco']
-    const rows = listaProdutos.map(p => [p.id, `"${p.nome}"`, `"${p.categoria || '-'}"`, p.estoque || 0, p.preco.toString().replace('.', ',')])
+    const headers = ['ID', 'Nome', 'Categoria', 'Fornecedor', 'Estoque', 'Preco', 'Foto_URL']
+    const rows = listaProdutos.map(p => [p.id, `"${p.nome}"`, `"${p.categoria || '-'}"`, `"${p.fornecedor || '-'}"`, p.estoque || 0, p.preco.toString().replace('.', ','), `"${p.imagem_url || '-'}"`])
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(';'), ...rows.map(e => e.join(';'))].join('\n')
     const link = document.createElement('a'); link.setAttribute('href', encodeURI(csvContent)); link.setAttribute('download', 'relatorio_produtos.csv'); document.body.appendChild(link); link.click(); document.body.removeChild(link)
+  }
+
+  const escaparHtml = (valor: unknown) => String(valor ?? '-')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+  const converterImagemParaBase64 = async (url: string) => {
+    try {
+      const resposta = await fetch(url)
+      if (!resposta.ok) return url
+      const blob = await resposta.blob()
+      return await new Promise<string>((resolve) => {
+        const leitor = new FileReader()
+        leitor.onloadend = () => resolve(typeof leitor.result === 'string' ? leitor.result : url)
+        leitor.onerror = () => resolve(url)
+        leitor.readAsDataURL(blob)
+      })
+    } catch { return url }
   }
 
   const gerarRelatorioProdutosPDF = async () => {
@@ -231,17 +262,26 @@ export default function AdminPanel() {
     try {
       // @ts-ignore
       const html2pdf = (await import('html2pdf.js')).default
+
+      // Converte as fotos para base64 para garantir que apareçam no PDF
+      const fotosBase64 = new Map<number, string>()
+      await Promise.all(listaProdutos.map(async (p) => {
+        if (p.imagem_url) fotosBase64.set(p.id, await converterImagemParaBase64(p.imagem_url))
+      }))
+
       let linhasTabela = ''
       listaProdutos.forEach(p => {
+        const foto = fotosBase64.get(p.id)
         linhasTabela += `
           <tr style="border-bottom: 1px solid #e5e7eb;">
-            <td style="padding: 10px; text-align: center;">
-              ${p.imagem_url ? `<img src="${p.imagem_url}" style="width: 40px; height: 40px; object-fit: cover; border-radius: 4px;" />` : '<span>-</span>'}
+            <td style="padding: 8px; text-align: center;">
+              ${foto ? `<img src="${escaparHtml(foto)}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 4px;" />` : '<span>-</span>'}
             </td>
-            <td style="padding: 10px; font-weight: bold; color: #1f2937;">${p.nome}</td>
-            <td style="padding: 10px; color: #4b5563;">${p.categoria || '-'}</td>
-            <td style="padding: 10px; text-align: center; color: #2563eb; font-weight: bold;">${p.estoque ?? 0} un.</td>
-            <td style="padding: 10px; text-align: right; color: #166534; font-weight: bold;">R$ ${Number(p.preco).toFixed(2)}</td>
+            <td style="padding: 8px; font-weight: bold; color: #1f2937;">${escaparHtml(p.nome)}</td>
+            <td style="padding: 8px; color: #4b5563;">${escaparHtml(p.categoria)}</td>
+            <td style="padding: 8px; color: #4b5563;">${escaparHtml(p.fornecedor)}</td>
+            <td style="padding: 8px; text-align: center; color: #2563eb; font-weight: bold;">${p.estoque ?? 0} un.</td>
+            <td style="padding: 8px; text-align: right; color: #166534; font-weight: bold;">R$ ${Number(p.preco).toFixed(2)}</td>
           </tr>
         `
       })
@@ -255,6 +295,7 @@ export default function AdminPanel() {
                 <th style="padding: 12px; text-align: center;">Foto</th>
                 <th style="padding: 12px; text-align: left;">Nome do Produto</th>
                 <th style="padding: 12px; text-align: left;">Categoria</th>
+                <th style="padding: 12px; text-align: left;">Fornecedor</th>
                 <th style="padding: 12px; text-align: center;">Estoque</th>
                 <th style="padding: 12px; text-align: right;">Preço</th>
               </tr>
@@ -594,7 +635,10 @@ export default function AdminPanel() {
             {mostrarFormProd && (
               <form onSubmit={handleSalvarProduto} className="bg-white p-6 border border-green-100 rounded-2xl mb-6 shadow-sm text-sm space-y-4">
                 <h3 className="font-bold text-green-700 text-lg border-b border-gray-100 pb-3">{idProdutoEdicao ? 'Editar Produto' : 'Novo Produto'}</h3>
-                <div><label className="block text-sm font-medium mb-1 text-gray-700">Nome</label><input type="text" required value={nome} onChange={(e) => setNome(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div><label className="block text-sm font-medium mb-1 text-gray-700">Nome</label><input type="text" required value={nome} onChange={(e) => setNome(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
+                  <div><label className="block text-sm font-medium mb-1 text-gray-700">Fornecedor</label><input type="text" value={fornecedor} onChange={(e) => setFornecedor(e.target.value)} placeholder="Ex: Distribuidora ABC" className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div><label className="block text-sm font-medium mb-1 text-gray-700">Preço (R$)</label><input type="text" required value={preco} onChange={(e) => setPreco(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
                   <div><label className="block text-sm font-medium mb-1 text-gray-700">Estoque (Qtd)</label><input type="number" required value={estoque} onChange={(e) => setEstoque(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
@@ -642,7 +686,7 @@ export default function AdminPanel() {
             <div className="overflow-x-auto border border-gray-100 shadow-sm rounded-2xl bg-white">
               <table className="w-full text-sm text-left whitespace-nowrap">
                 <thead className="bg-gray-50/80 text-gray-500 font-bold text-xs uppercase tracking-wider">
-                  <tr><th className="p-4">Foto</th><th className="p-4">Nome</th><th className="p-4">Categoria</th><th className="p-4">Estoque</th><th className="p-4">Preço</th><th className="p-4 text-center">Ações</th></tr>
+                  <tr><th className="p-4">Foto</th><th className="p-4">Nome</th><th className="p-4">Categoria</th><th className="p-4">Fornecedor</th><th className="p-4">Estoque</th><th className="p-4">Preço</th><th className="p-4 text-center">Ações</th></tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {produtosFiltrados.map(p => (
@@ -650,6 +694,7 @@ export default function AdminPanel() {
                       <td className="p-4 w-16">{p.imagem_url ? <img src={p.imagem_url} className="w-10 h-10 object-cover rounded-xl border border-gray-100" /> : <div className="w-10 h-10 bg-gray-100 rounded-xl"></div>}</td>
                       <td className="p-4 font-semibold text-gray-900">{p.nome}</td>
                       <td className="p-4 text-gray-600">{p.categoria || '-'}</td>
+                      <td className="p-4 text-gray-600">{p.fornecedor || '-'}</td>
                       <td className="p-4 font-bold text-blue-600">{p.estoque ?? 0} un.</td>
                       <td className="p-4 font-extrabold text-green-700">R$ {p.preco.toFixed(2)}</td>
                       <td className="p-4 text-center flex justify-center gap-2">
@@ -658,7 +703,7 @@ export default function AdminPanel() {
                       </td>
                     </tr>
                   ))}
-                  {produtosFiltrados.length === 0 && (<tr><td colSpan={6} className="p-8 text-center text-gray-400">Nenhum produto encontrado.</td></tr>)}
+                  {produtosFiltrados.length === 0 && (<tr><td colSpan={7} className="p-8 text-center text-gray-400">Nenhum produto encontrado.</td></tr>)}
                 </tbody>
               </table>
             </div>
