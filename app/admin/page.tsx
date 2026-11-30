@@ -4,6 +4,42 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/utils/supabase'
 import { gerarDescricaoAcao } from './actions'
 
+const ABAS_PERMISSOES = [
+  { chave: 'dashboard', label: '📊 Dashboard', titulo: 'Dashboard', corAtiva: 'bg-amber-50 text-amber-700' },
+  { chave: 'produto', label: 'Produtos', titulo: 'Produtos', corAtiva: 'bg-blue-50 text-blue-700' },
+  { chave: 'banner', label: 'Banners', titulo: 'Banners', corAtiva: 'bg-blue-50 text-blue-700' },
+  { chave: 'categoria', label: 'Categorias', titulo: 'Categorias', corAtiva: 'bg-blue-50 text-blue-700' },
+  { chave: 'vendedor', label: '👥 Vendedores & Links', titulo: 'Vendedores & Links', corAtiva: 'bg-green-50 text-green-700' },
+  { chave: 'pagamentos', label: 'Pagamentos', titulo: 'Pagamentos', corAtiva: 'bg-indigo-50 text-indigo-700' },
+  { chave: 'cupons', label: '🎟️ Cupons', titulo: 'Cupons', corAtiva: 'bg-rose-50 text-rose-700' },
+  { chave: 'minhaLoja', label: '🏢 Minha Loja', titulo: 'Minha Loja', corAtiva: 'bg-amber-50 text-amber-700' },
+  { chave: 'clientes', label: 'Clientes', titulo: 'Clientes', corAtiva: 'bg-teal-50 text-teal-700' },
+  { chave: 'pedidos', label: 'Gestão de Pedidos', titulo: 'Gestão de Pedidos', corAtiva: 'bg-orange-50 text-orange-700' },
+  { chave: 'relatorio', label: 'Relatórios', titulo: 'Relatórios', corAtiva: 'bg-purple-50 text-purple-700' },
+]
+
+const PERMISSOES_PADRAO_VENDEDOR = ['clientes', 'pedidos', 'relatorio']
+
+const normalizarPermissoes = (valor: unknown): string[] | null => {
+  if (valor === null || valor === undefined || valor === '') return null
+
+  let lista: unknown = valor
+  if (typeof valor === 'string') {
+    try {
+      const convertido = JSON.parse(valor)
+      lista = Array.isArray(convertido) ? convertido : String(convertido).split(',')
+    } catch {
+      lista = valor.split(',')
+    }
+  }
+
+  if (!Array.isArray(lista)) return null
+
+  return lista.filter((item): item is string =>
+    typeof item === 'string' && ABAS_PERMISSOES.some(aba => aba.chave === item)
+  )
+}
+
 export default function AdminPanel() {
   const [usuarioLogado, setUsuarioLogado] = useState<any>(null)
   const [loginUser, setLoginUser] = useState('')
@@ -14,14 +50,18 @@ export default function AdminPanel() {
     e.preventDefault()
     setErroLogin('')
     if (loginUser.toLowerCase() === 'admin' && loginSenha === 'admin123') {
+      limparListas()
       setUsuarioLogado({ tipo: 'admin', nome: 'Administrador' })
       setAbaAtiva('dashboard')
       return
     }
     const { data } = await supabase.from('pessoas').select('*').eq('tipo', 'vendedor').eq('senha', loginSenha).or(`telefone.eq.${loginUser},nome.eq.${loginUser}`).single()
     if (data) {
-      setUsuarioLogado(data)
-      setAbaAtiva('pedidos')
+      const permissoes = normalizarPermissoes(data.permissoes)
+        ?? (String(data.nome || '').toLowerCase().includes('bergamin') ? ['produto'] : PERMISSOES_PADRAO_VENDEDOR)
+      limparListas()
+      setUsuarioLogado({ ...data, permissoes })
+      setAbaAtiva(permissoes.includes('pedidos') ? 'pedidos' : (permissoes[0] || 'semAcesso'))
     } else {
       setErroLogin('Usuário ou senha incorretos.')
     }
@@ -66,12 +106,32 @@ export default function AdminPanel() {
   const [nome, setNome] = useState(''); const [preco, setPreco] = useState(''); const [estoque, setEstoque] = useState('0'); const [categoria, setCategoria] = useState(''); const [fornecedor, setFornecedor] = useState(''); const [descricao, setDescricao] = useState(''); const [carregandoProduto, setCarregandoProduto] = useState(false); const [gerandoIA, setGerandoIA] = useState(false); const [carregandoExcel, setCarregandoExcel] = useState(false)
   const [isDestaque, setIsDestaque] = useState(false); const [isNovo, setIsNovo] = useState(false); const [isPromocao, setIsPromocao] = useState(false)
 
+  function limparListas() {
+    setCategoriasCadastradas([])
+    setListaProdutos([])
+    setListaBanners([])
+    setListaVendedores([])
+    setListaClientes([])
+    setListaPedidos([])
+    setListaPagamentos([])
+    setListaCupons([])
+    setCategoria('')
+  }
+
+  const permissoesDoUsuario: string[] = usuarioLogado && Array.isArray(usuarioLogado.permissoes) ? usuarioLogado.permissoes : []
+
+  const podeAcessar = (aba: string) => {
+    if (!usuarioLogado) return false
+    if (usuarioLogado.tipo === 'admin') return true
+    return permissoesDoUsuario.includes(aba)
+  }
+
   // Banners & Categorias
   const [tituloBanner, setTituloBanner] = useState(''); const [imagemBanner, setImagemBanner] = useState<File | null>(null); const [carregandoBanner, setCarregandoBanner] = useState(false); const [tipoBanner, setTipoBanner] = useState('web')
   const [novaCategoria, setNovaCategoria] = useState(''); const [carregandoCategoria, setCarregandoCategoria] = useState(false)
 
   // Vendedores
-  const [nomeVendedor, setNomeVendedor] = useState(''); const [telefoneVendedor, setTelefoneVendedor] = useState(''); const [comissaoVendedor, setComissaoVendedor] = useState(''); const [senhaVendedor, setSenhaVendedor] = useState(''); const [idVendedorEdicao, setIdVendedorEdicao] = useState<number | null>(null); const [carregandoVendedor, setCarregandoVendedor] = useState(false)
+  const [nomeVendedor, setNomeVendedor] = useState(''); const [telefoneVendedor, setTelefoneVendedor] = useState(''); const [comissaoVendedor, setComissaoVendedor] = useState(''); const [senhaVendedor, setSenhaVendedor] = useState(''); const [idVendedorEdicao, setIdVendedorEdicao] = useState<number | null>(null); const [carregandoVendedor, setCarregandoVendedor] = useState(false); const [permissoesVendedor, setPermissoesVendedor] = useState<string[]>([...PERMISSOES_PADRAO_VENDEDOR])
 
   // Pagamentos
   const [idPagamentoEdicao, setIdPagamentoEdicao] = useState<number | null>(null)
@@ -95,14 +155,48 @@ export default function AdminPanel() {
 
   async function carregarDados() {
     if (!usuarioLogado) return
-    const { data: cat } = await supabase.from('categorias').select('*').order('nome'); if (cat) { setCategoriasCadastradas(cat); if (cat.length > 0 && !categoria) setCategoria(cat[0].nome) }
-    const { data: prod } = await supabase.from('produtos').select('*').order('id', { ascending: false }); if (prod) setListaProdutos(prod)
-    const { data: ban } = await supabase.from('banners').select('*').order('id', { ascending: false }); if (ban) setListaBanners(ban)
-    const { data: vend } = await supabase.from('pessoas').select('*').eq('tipo', 'vendedor').order('nome'); if (vend) setListaVendedores(usuarioLogado.tipo === 'admin' ? vend : vend.filter(v => v.id === usuarioLogado.id))
-    const { data: cli } = await supabase.from('pessoas').select('*').eq('tipo', 'cliente').order('id', { ascending: false }); if (cli) setListaClientes(usuarioLogado.tipo === 'admin' ? cli : cli.filter(c => c.representante_id === usuarioLogado.id))
-    const { data: ped } = await supabase.from('pedidos').select('*').order('id', { ascending: false }); if (ped) setListaPedidos(usuarioLogado.tipo === 'admin' ? ped : ped.filter(p => p.vendedor_id === usuarioLogado.id))
-    const { data: pag } = await supabase.from('formas_pagamento').select('*').order('ordem', { ascending: true }); if (pag) setListaPagamentos(pag)
-    const { data: cup } = await supabase.from('cupons').select('*').order('id', { ascending: false }); if (cup) setListaCupons(cup)
+
+    const precisaProdutos = podeAcessar('produto') || podeAcessar('dashboard')
+    const precisaCategorias = podeAcessar('produto') || podeAcessar('categoria')
+    const precisaBanners = podeAcessar('banner')
+    const precisaVendedores = podeAcessar('vendedor') || podeAcessar('pedidos') || podeAcessar('relatorio')
+    const precisaClientes = podeAcessar('clientes') || podeAcessar('pedidos') || podeAcessar('relatorio') || podeAcessar('dashboard')
+    const precisaPedidos = podeAcessar('pedidos') || podeAcessar('relatorio') || podeAcessar('dashboard')
+    const precisaPagamentos = podeAcessar('pagamentos')
+    const precisaCupons = podeAcessar('cupons')
+
+    if (precisaCategorias) {
+      const { data: cat } = await supabase.from('categorias').select('*').order('nome')
+      if (cat) { setCategoriasCadastradas(cat); if (cat.length > 0 && !categoria) setCategoria(cat[0].nome) }
+    }
+    if (precisaProdutos) {
+      const { data: prod } = await supabase.from('produtos').select('*').order('id', { ascending: false })
+      if (prod) setListaProdutos(prod)
+    }
+    if (precisaBanners) {
+      const { data: ban } = await supabase.from('banners').select('*').order('id', { ascending: false })
+      if (ban) setListaBanners(ban)
+    }
+    if (precisaVendedores) {
+      const { data: vend } = await supabase.from('pessoas').select('*').eq('tipo', 'vendedor').order('nome')
+      if (vend) setListaVendedores(usuarioLogado.tipo === 'admin' ? vend : vend.filter(v => v.id === usuarioLogado.id))
+    }
+    if (precisaClientes) {
+      const { data: cli } = await supabase.from('pessoas').select('*').eq('tipo', 'cliente').order('id', { ascending: false })
+      if (cli) setListaClientes(usuarioLogado.tipo === 'admin' ? cli : cli.filter(c => c.representante_id === usuarioLogado.id))
+    }
+    if (precisaPedidos) {
+      const { data: ped } = await supabase.from('pedidos').select('*').order('id', { ascending: false })
+      if (ped) setListaPedidos(usuarioLogado.tipo === 'admin' ? ped : ped.filter(p => p.vendedor_id === usuarioLogado.id))
+    }
+    if (precisaPagamentos) {
+      const { data: pag } = await supabase.from('formas_pagamento').select('*').order('ordem', { ascending: true })
+      if (pag) setListaPagamentos(pag)
+    }
+    if (precisaCupons) {
+      const { data: cup } = await supabase.from('cupons').select('*').order('id', { ascending: false })
+      if (cup) setListaCupons(cup)
+    }
 
     const { data: configData } = await supabase.from('configuracoes_loja').select('*').eq('id', 1).single()
     if (configData) {
@@ -457,9 +551,59 @@ export default function AdminPanel() {
 
   const handleSalvarCategoria = async (e: React.FormEvent) => { e.preventDefault(); setCarregandoCategoria(true); await supabase.from('categorias').insert([{ nome: novaCategoria }]); setMensagem('Categoria criada!'); setNovaCategoria(''); await carregarDados(); setCarregandoCategoria(false) }
 
-  const iniciarEdicaoVendedor = (v: any) => { setIdVendedorEdicao(v.id); setNomeVendedor(v.nome); setTelefoneVendedor(v.telefone); setComissaoVendedor(v.comissao_percentual.toString()); setSenhaVendedor(v.senha || ''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
-  const cancelarEdicaoVendedor = () => { setIdVendedorEdicao(null); setNomeVendedor(''); setTelefoneVendedor(''); setComissaoVendedor(''); setSenhaVendedor('') }
-  const handleSalvarVendedor = async (e: React.FormEvent) => { e.preventDefault(); setCarregandoVendedor(true); const com = parseFloat(comissaoVendedor.replace(',', '.')) || 0; if (idVendedorEdicao) { await supabase.from('pessoas').update({ nome: nomeVendedor, telefone: telefoneVendedor, comissao_percentual: com, senha: senhaVendedor }).eq('id', idVendedorEdicao); setMensagem('Vendedor atualizado!') } else { await supabase.from('pessoas').insert([{ nome: nomeVendedor, telefone: telefoneVendedor, tipo: 'vendedor', comissao_percentual: com, senha: senhaVendedor }]); setMensagem('Vendedor cadastrado!') } cancelarEdicaoVendedor(); await carregarDados(); setCarregandoVendedor(false) }
+  const iniciarEdicaoVendedor = (v: any) => {
+    setIdVendedorEdicao(v.id); setNomeVendedor(v.nome); setTelefoneVendedor(v.telefone)
+    setComissaoVendedor(v.comissao_percentual.toString()); setSenhaVendedor(v.senha || '')
+    setPermissoesVendedor(normalizarPermissoes(v.permissoes) ?? [...PERMISSOES_PADRAO_VENDEDOR])
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const cancelarEdicaoVendedor = () => {
+    setIdVendedorEdicao(null); setNomeVendedor(''); setTelefoneVendedor(''); setComissaoVendedor(''); setSenhaVendedor('')
+    setPermissoesVendedor([...PERMISSOES_PADRAO_VENDEDOR])
+  }
+  const handleSalvarVendedor = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCarregandoVendedor(true)
+    const com = parseFloat(comissaoVendedor.replace(',', '.')) || 0
+
+    const payload: Record<string, unknown> = {
+      nome: nomeVendedor,
+      telefone: telefoneVendedor,
+      comissao_percentual: com,
+      senha: senhaVendedor,
+    }
+
+    // Somente o administrador pode alterar as permissões de acesso
+    if (usuarioLogado.tipo === 'admin') {
+      payload.permissoes = JSON.stringify(permissoesVendedor)
+    }
+
+    if (idVendedorEdicao) {
+      const { error } = await supabase.from('pessoas').update(payload).eq('id', idVendedorEdicao)
+      if (error) {
+        setMensagem(/permissoes/i.test(error.message)
+          ? '❌ A coluna "permissoes" ainda não existe na tabela pessoas. Execute o SQL de migração no Supabase.'
+          : `❌ Erro ao atualizar vendedor: ${error.message}`)
+        setCarregandoVendedor(false)
+        return
+      }
+      setMensagem('Vendedor atualizado!')
+    } else {
+      const { error } = await supabase.from('pessoas').insert([{ ...payload, tipo: 'vendedor' }])
+      if (error) {
+        setMensagem(/permissoes/i.test(error.message)
+          ? '❌ A coluna "permissoes" ainda não existe na tabela pessoas. Execute o SQL de migração no Supabase.'
+          : `❌ Erro ao cadastrar vendedor: ${error.message}`)
+        setCarregandoVendedor(false)
+        return
+      }
+      setMensagem('Vendedor cadastrado!')
+    }
+
+    cancelarEdicaoVendedor()
+    await carregarDados()
+    setCarregandoVendedor(false)
+  }
 
   const iniciarEdicaoPagamento = (pag: any) => { setIdPagamentoEdicao(pag.id); setPagTitulo(pag.titulo); setPagDescricao(pag.descricao || ''); setPagValorMinimo(pag.valor_minimo ? pag.valor_minimo.toString() : ''); setPagOrdem(pag.ordem.toString()); setPagStatusAtivo(pag.status_ativo); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const cancelarEdicaoPagamento = () => { setIdPagamentoEdicao(null); setPagTitulo(''); setPagDescricao(''); setPagValorMinimo(''); setPagOrdem('1'); setPagStatusAtivo(true) }
@@ -604,7 +748,7 @@ export default function AdminPanel() {
         
         <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
           <div>
-            <h1 className="text-2xl font-black uppercase tracking-tight text-gray-800">{abaAtiva === 'minhaLoja' ? 'Minha Loja' : abaAtiva}</h1>
+            <h1 className="text-2xl font-black uppercase tracking-tight text-gray-800">{ABAS_PERMISSOES.find(aba => aba.chave === abaAtiva)?.titulo || abaAtiva}</h1>
             <p className="text-sm text-gray-500 mt-0.5">Logado como: <strong className="text-blue-600">{usuarioLogado.nome}</strong></p>
           </div>
           <div className="flex items-center gap-3">
@@ -616,7 +760,7 @@ export default function AdminPanel() {
         </div>
 
         {/* SE O VENDEDOR LOGAR, EXIBE O LINK DELE DESTACADO NO TOPO */}
-        {usuarioLogado.tipo === 'vendedor' && (
+        {usuarioLogado.tipo === 'vendedor' && (podeAcessar('pedidos') || podeAcessar('relatorio') || podeAcessar('clientes')) && (
           <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-6 rounded-2xl shadow-md mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
             <div>
               <span className="bg-blue-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md mb-2 inline-block">Seu Link de Vendas Exclusivo</span>
@@ -644,25 +788,19 @@ export default function AdminPanel() {
         )}
 
         <div className="flex flex-wrap border-b border-gray-100 mb-8 text-sm gap-1">
-          {usuarioLogado.tipo === 'admin' && (
-            <>
-              <button onClick={() => setAbaAtiva('dashboard')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'dashboard' ? 'bg-amber-50 text-amber-700' : 'text-gray-500 hover:bg-gray-50'}`}>📊 Dashboard</button>
-              <button onClick={() => setAbaAtiva('produto')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'produto' ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-50'}`}>Produtos</button>
-              <button onClick={() => setAbaAtiva('banner')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'banner' ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-50'}`}>Banners</button>
-              <button onClick={() => setAbaAtiva('categoria')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'categoria' ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-50'}`}>Categorias</button>
-              <button onClick={() => setAbaAtiva('vendedor')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'vendedor' ? 'bg-green-50 text-green-700' : 'text-gray-500 hover:bg-gray-50'}`}>👥 Vendedores & Links</button>
-              <button onClick={() => setAbaAtiva('pagamentos')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'pagamentos' ? 'bg-indigo-50 text-indigo-700' : 'text-gray-500 hover:bg-gray-50'}`}>Pagamentos</button>
-              <button onClick={() => setAbaAtiva('cupons')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'cupons' ? 'bg-rose-50 text-rose-700' : 'text-gray-500 hover:bg-gray-50'}`}>🎟️ Cupons</button>
-              <button onClick={() => setAbaAtiva('minhaLoja')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'minhaLoja' ? 'bg-amber-50 text-amber-700' : 'text-gray-500 hover:bg-gray-50'}`}>🏢 Minha Loja</button>
-            </>
-          )}
-          <button onClick={() => setAbaAtiva('clientes')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'clientes' ? 'bg-teal-50 text-teal-700' : 'text-gray-500 hover:bg-gray-50'}`}>Clientes</button>
-          <button onClick={() => setAbaAtiva('pedidos')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'pedidos' ? 'bg-orange-50 text-orange-700' : 'text-gray-500 hover:bg-gray-50'}`}>Gestão de Pedidos</button>
-          <button onClick={() => setAbaAtiva('relatorio')} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === 'relatorio' ? 'bg-purple-50 text-purple-700' : 'text-gray-500 hover:bg-gray-50'}`}>Relatórios</button>
+          {ABAS_PERMISSOES.filter(aba => podeAcessar(aba.chave)).map(aba => (
+            <button key={aba.chave} onClick={() => setAbaAtiva(aba.chave)} className={`flex-1 py-3 px-4 font-bold rounded-xl transition-all ${abaAtiva === aba.chave ? aba.corAtiva : 'text-gray-500 hover:bg-gray-50'}`}>{aba.label}</button>
+          ))}
         </div>
 
+        {usuarioLogado.tipo !== 'admin' && permissoesDoUsuario.length === 0 && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-800 p-6 rounded-2xl text-center font-medium mb-8">
+            Nenhuma permissão de acesso foi liberada para este usuário. Fale com o administrador.
+          </div>
+        )}
+
         {/* ABA DASHBOARD */}
-        {abaAtiva === 'dashboard' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'dashboard' && podeAcessar('dashboard') && (
           <div className="space-y-6">
             <h3 className="font-bold text-xl text-gray-800">Visão Geral da Loja</h3>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -687,7 +825,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA MINHA LOJA */}
-        {abaAtiva === 'minhaLoja' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'minhaLoja' && podeAcessar('minhaLoja') && (
           <div className="max-w-2xl mx-auto bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
             <h3 className="font-bold text-xl mb-2 text-gray-800">🏢 Configurações da Empresa (Nuvem)</h3>
             <p className="text-sm text-gray-500 mb-6">Salvo diretamente no Supabase para sincronizar com o catálogo.</p>
@@ -724,7 +862,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA PRODUTOS */}
-        {abaAtiva === 'produto' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'produto' && podeAcessar('produto') && (
           <div>
             <div className="flex gap-2 mb-6 flex-wrap">
               <button onClick={() => { limparFormProd(); setMostrarFormProd(!mostrarFormProd); setMostrarFiltrosProd(false) }} className="bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">+ Adicionar</button>
@@ -827,7 +965,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA BANNERS */}
-        {abaAtiva === 'banner' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'banner' && podeAcessar('banner') && (
           <div className="max-w-2xl mx-auto bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
             <form onSubmit={handleSalvarBanner} className="space-y-4 mb-8">
               <h3 className="font-bold text-gray-800 text-lg mb-4">Gerenciar Banners (Web e App)</h3>
@@ -877,7 +1015,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA CATEGORIAS */}
-        {abaAtiva === 'categoria' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'categoria' && podeAcessar('categoria') && (
           <div className="max-w-2xl mx-auto bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
             <form onSubmit={handleSalvarCategoria} className="space-y-4 mb-8">
               <div><label className="block text-sm font-medium mb-1 text-gray-700">Nova Categoria</label><input type="text" required value={novaCategoria} onChange={e => setNovaCategoria(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
@@ -889,7 +1027,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA VENDEDORES & LINKS UNIFICADA */}
-        {abaAtiva === 'vendedor' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'vendedor' && podeAcessar('vendedor') && (
           <div className="space-y-8">
             {/* Formulário de Cadastro / Edição */}
             <div className="max-w-2xl mx-auto bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
@@ -900,6 +1038,26 @@ export default function AdminPanel() {
                   <div><label className="block text-sm font-medium mb-1 text-gray-700">Telefone</label><input type="text" required value={telefoneVendedor} onChange={e => setTelefoneVendedor(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
                   <div><label className="block text-sm font-medium mb-1 text-gray-700">Senha</label><input type="text" required value={senhaVendedor} onChange={e => setSenhaVendedor(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
                   <div><label className="block text-sm font-medium mb-1 text-gray-700">Comissão %</label><input type="number" step="0.1" required value={comissaoVendedor} onChange={e => setComissaoVendedor(e.target.value)} className="w-full p-3 border border-gray-200 rounded-xl bg-white outline-none" /></div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2 text-gray-700">Permissões de Acesso ao Painel</label>
+                  <p className="text-xs text-gray-400 mb-3">Marque quais abas este vendedor poderá visualizar. Para o Bergamin, marque apenas <strong>Produtos</strong>.</p>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                    {ABAS_PERMISSOES.map(aba => {
+                      const marcada = permissoesVendedor.includes(aba.chave)
+                      return (
+                        <label key={aba.chave} className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${marcada ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
+                          <input
+                            type="checkbox"
+                            checked={marcada}
+                            onChange={e => setPermissoesVendedor(prev => e.target.checked ? [...prev, aba.chave] : prev.filter(p => p !== aba.chave))}
+                            className="accent-blue-600"
+                          />
+                          <span className="text-xs font-bold">{aba.label}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
                 </div>
                 <div className="flex gap-2 pt-2">
                   <button type="submit" className={`flex-1 text-white font-bold py-3 rounded-xl transition-all shadow-sm ${idVendedorEdicao ? 'bg-blue-600 hover:bg-blue-700' : 'bg-green-600 hover:bg-green-700'}`}>{idVendedorEdicao ? 'Salvar Alterações' : 'Cadastrar Vendedor'}</button>
@@ -923,6 +1081,7 @@ export default function AdminPanel() {
                       <th className="pb-3 font-bold">Nome</th>
                       <th className="pb-3 font-bold">Telefone</th>
                       <th className="pb-3 font-bold">Comissão</th>
+                      <th className="pb-3 font-bold">Permissões</th>
                       <th className="pb-3 font-bold">Link de Vendas Exclusivo</th>
                       <th className="pb-3 text-center font-bold">Ações</th>
                     </tr>
@@ -935,6 +1094,13 @@ export default function AdminPanel() {
                           <td className="py-4 font-bold text-gray-800">{vendedor.nome}</td>
                           <td className="py-4 text-sm text-gray-600">{vendedor.telefone || '-'}</td>
                           <td className="py-4 text-sm font-bold text-purple-600">{vendedor.comissao_percentual}%</td>
+                          <td className="py-4">
+                            <div className="flex flex-wrap gap-1 max-w-[220px]">
+                              {(normalizarPermissoes(vendedor.permissoes) ?? PERMISSOES_PADRAO_VENDEDOR).map(p => (
+                                <span key={p} className="bg-gray-100 text-gray-600 text-[10px] font-bold px-2 py-1 rounded-md uppercase">{ABAS_PERMISSOES.find(a => a.chave === p)?.titulo || p}</span>
+                              ))}
+                            </div>
+                          </td>
                           <td className="py-4">
                             <input 
                               type="text" 
@@ -962,7 +1128,7 @@ export default function AdminPanel() {
                       )
                     })}
                     {listaVendedores.length === 0 && (
-                      <tr><td colSpan={5} className="p-6 text-center text-gray-400">Nenhum vendedor cadastrado.</td></tr>
+                      <tr><td colSpan={6} className="p-6 text-center text-gray-400">Nenhum vendedor cadastrado.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -972,7 +1138,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA PAGAMENTOS */}
-        {abaAtiva === 'pagamentos' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'pagamentos' && podeAcessar('pagamentos') && (
           <div className="bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
             <form onSubmit={handleSalvarPagamento} className={`space-y-4 mb-8 p-6 rounded-2xl border ${idPagamentoEdicao ? 'bg-indigo-50/30 border-indigo-100' : 'bg-gray-50/50 border-gray-100'}`}>
               {idPagamentoEdicao && <div className="text-indigo-600 font-bold text-sm mb-2">Editando Forma de Pagamento</div>}
@@ -1012,7 +1178,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA CUPONS DE DESCONTO */}
-        {abaAtiva === 'cupons' && usuarioLogado.tipo === 'admin' && (
+        {abaAtiva === 'cupons' && podeAcessar('cupons') && (
           <div className="max-w-2xl mx-auto bg-white p-6 md:p-8 rounded-2xl border border-gray-100 shadow-sm">
             <form onSubmit={handleSalvarCupom} className="space-y-4 mb-8 p-6 bg-rose-50/30 rounded-2xl border border-rose-100">
               <h3 className="font-bold text-rose-700 text-lg mb-2">🎟️ Criar Cupom de Desconto</h3>
@@ -1043,7 +1209,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA CLIENTES */}
-        {abaAtiva === 'clientes' && (
+        {abaAtiva === 'clientes' && podeAcessar('clientes') && (
           <div>
             <div className="flex gap-2 mb-6 flex-wrap">
               <button onClick={() => { limparFormCli(); setMostrarFormCli(!mostrarFormCli); setMostrarFiltrosCli(false) }} className="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">+ Adicionar</button>
@@ -1104,7 +1270,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA GESTÃO DE PEDIDOS */}
-        {abaAtiva === 'pedidos' && (
+        {abaAtiva === 'pedidos' && podeAcessar('pedidos') && (
           <div>
             <div className="flex gap-2 mb-6 flex-wrap">
               <button onClick={() => setMostrarFiltrosPed(!mostrarFiltrosPed)} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">🔍 Filtrar</button>
@@ -1180,7 +1346,7 @@ export default function AdminPanel() {
         )}
 
         {/* ABA RELATÓRIOS */}
-        {abaAtiva === 'relatorio' && (
+        {abaAtiva === 'relatorio' && podeAcessar('relatorio') && (
           <div>
             <div className="flex justify-between items-center mb-6 flex-wrap gap-4">
               <div>
