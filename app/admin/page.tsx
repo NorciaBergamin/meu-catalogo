@@ -63,7 +63,7 @@ export default function AdminPanel() {
   const [filtroProdNome, setFiltroProdNome] = useState('')
   const [filtroProdCat, setFiltroProdCat] = useState('')
   const [idProdutoEdicao, setIdProdutoEdicao] = useState<number | null>(null)
-  const [nome, setNome] = useState(''); const [preco, setPreco] = useState(''); const [estoque, setEstoque] = useState('0'); const [categoria, setCategoria] = useState(''); const [fornecedor, setFornecedor] = useState(''); const [descricao, setDescricao] = useState(''); const [carregandoProduto, setCarregandoProduto] = useState(false); const [gerandoIA, setGerandoIA] = useState(false)
+  const [nome, setNome] = useState(''); const [preco, setPreco] = useState(''); const [estoque, setEstoque] = useState('0'); const [categoria, setCategoria] = useState(''); const [fornecedor, setFornecedor] = useState(''); const [descricao, setDescricao] = useState(''); const [carregandoProduto, setCarregandoProduto] = useState(false); const [gerandoIA, setGerandoIA] = useState(false); const [carregandoExcel, setCarregandoExcel] = useState(false)
   const [isDestaque, setIsDestaque] = useState(false); const [isNovo, setIsNovo] = useState(false); const [isPromocao, setIsPromocao] = useState(false)
 
   // Banners & Categorias
@@ -255,6 +255,121 @@ export default function AdminPanel() {
         leitor.readAsDataURL(blob)
       })
     } catch { return url }
+  }
+
+  const carregarImagem = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+    const imagem = new Image()
+    imagem.onload = () => resolve(imagem)
+    imagem.onerror = () => reject(new Error('Não foi possível carregar a imagem.'))
+    imagem.src = src
+  })
+
+  // Normaliza qualquer formato (inclusive WebP) para JPEG quadrado e leve
+  const prepararImagemExcel = async (url: string) => {
+    try {
+      const dataUrl = await converterImagemParaBase64(url)
+      if (!dataUrl.startsWith('data:')) return null
+
+      const imagem = await carregarImagem(dataUrl)
+      const tamanho = 96
+      const canvas = document.createElement('canvas')
+      canvas.width = tamanho
+      canvas.height = tamanho
+      const contexto = canvas.getContext('2d')
+      if (!contexto) return null
+
+      const escala = Math.max(tamanho / imagem.width, tamanho / imagem.height)
+      const largura = imagem.width * escala
+      const altura = imagem.height * escala
+
+      contexto.fillStyle = '#ffffff'
+      contexto.fillRect(0, 0, tamanho, tamanho)
+      contexto.drawImage(imagem, (tamanho - largura) / 2, (tamanho - altura) / 2, largura, altura)
+
+      return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] || null
+    } catch { return null }
+  }
+
+  const exportarProdutosExcel = async () => {
+    setCarregandoExcel(true)
+    setMensagem('Gerando Excel com as fotos dos produtos...')
+    try {
+      const moduloExcel = await import('exceljs') as typeof import('exceljs') & { default?: typeof import('exceljs') }
+      const ExcelJS = moduloExcel.default ?? moduloExcel
+
+      const workbook = new ExcelJS.Workbook()
+      const planilha = workbook.addWorksheet('Produtos')
+      planilha.columns = [
+        { header: 'Foto', key: 'foto', width: 13 },
+        { header: 'ID', key: 'id', width: 8 },
+        { header: 'Nome', key: 'nome', width: 38 },
+        { header: 'Categoria', key: 'categoria', width: 20 },
+        { header: 'Fornecedor', key: 'fornecedor', width: 24 },
+        { header: 'Estoque', key: 'estoque', width: 12 },
+        { header: 'Preço (R$)', key: 'preco', width: 14 },
+      ]
+
+      const cabecalho = planilha.getRow(1)
+      cabecalho.height = 26
+      cabecalho.eachCell((celula) => {
+        celula.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 }
+        celula.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }
+        celula.alignment = { vertical: 'middle', horizontal: 'center' }
+      })
+
+      const fotos = new Map<number, string>()
+      await Promise.all(listaProdutos.map(async (p) => {
+        if (!p.imagem_url) return
+        const base64 = await prepararImagemExcel(p.imagem_url)
+        if (base64) fotos.set(p.id, base64)
+      }))
+
+      listaProdutos.forEach((p) => {
+        const linha = planilha.addRow({
+          foto: '',
+          id: p.id,
+          nome: p.nome,
+          categoria: p.categoria || '-',
+          fornecedor: p.fornecedor || '-',
+          estoque: p.estoque ?? 0,
+          preco: Number(p.preco),
+        })
+        linha.height = 54
+        linha.getCell('nome').font = { bold: true }
+        linha.getCell('preco').numFmt = 'R$ #,##0.00'
+        linha.getCell('estoque').alignment = { horizontal: 'center', vertical: 'middle' }
+
+        const base64 = fotos.get(p.id)
+        if (base64) {
+          const imageId = workbook.addImage({ base64, extension: 'jpeg' })
+          planilha.addImage(imageId, {
+            tl: { col: 0.08, row: linha.number - 1 + 0.08 },
+            ext: { width: 56, height: 56 },
+            editAs: 'oneCell',
+          })
+        }
+      })
+
+      planilha.views = [{ state: 'frozen', ySplit: 1 }]
+      planilha.autoFilter = { from: 'A1', to: 'G1' }
+
+      const buffer = await workbook.xlsx.writeBuffer()
+      const blob = new Blob([buffer as unknown as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'relatorio_produtos.xlsx'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+      setMensagem('Excel com fotos gerado com sucesso!')
+    } catch (error: unknown) {
+      const mensagemErro = error instanceof Error ? error.message : String(error)
+      setMensagem(`Erro ao gerar Excel: ${mensagemErro}`)
+    } finally {
+      setCarregandoExcel(false)
+    }
   }
 
   const gerarRelatorioProdutosPDF = async () => {
@@ -615,7 +730,8 @@ export default function AdminPanel() {
               <button onClick={() => { limparFormProd(); setMostrarFormProd(!mostrarFormProd); setMostrarFiltrosProd(false) }} className="bg-green-600 hover:bg-green-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">+ Adicionar</button>
               <button onClick={() => { setMostrarFiltrosProd(!mostrarFiltrosProd); setMostrarFormProd(false) }} className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">🔍 Filtrar</button>
               <button onClick={gerarRelatorioProdutosPDF} className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">📄 Baixar PDF / Imprimir</button>
-              <button onClick={exportarProdutosCSV} className="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">📥 Exportar CSV</button>
+              <button onClick={exportarProdutosExcel} disabled={carregandoExcel} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">{carregandoExcel ? 'Gerando Excel...' : '📊 Exportar Excel (com fotos)'}</button>
+              <button onClick={exportarProdutosCSV} className="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm text-sm transition-all">📥 CSV (sem fotos)</button>
             </div>
 
             {mostrarFiltrosProd && (
